@@ -615,6 +615,11 @@
       renderDashboard(d);
       callApi('getExecReports', { token: currentToken }).then(function(r) {
         if (d && d.kpis && r && r.profit) {
+          if (r.profit.est) {   // estimates re-split so Current FY + Next FY always add up to the total
+            d.kpis.totalInterestEarned = r.profit.est.total;
+            d.kpis.interestEarnedCurrentFY = r.profit.est.currentFY;
+            d.kpis.interestCarriedForwardNextFY = r.profit.est.nextFY;
+          }
           d.kpis.profitActuallyEarned = (r.profit.earnedFY != null ? r.profit.earnedFY : r.profit.earned);
           d.kpis.pctLoansRepaid = r.profit.pctRepaid;
           renderDashboard(d);
