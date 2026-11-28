@@ -98,9 +98,6 @@
     .badge.low { background:var(--blue-bg); color:var(--blue); }
     .badge.active { background:var(--green-bg); color:var(--green); }
 
-    .alert-row { display:flex; gap:10px; padding:10px 0; border-bottom:1px solid var(--border); font-size:12.5px; align-items:flex-start; }
-    .alert-row:last-child { border-bottom:none; }
-
     select { width:100%; padding:10px 12px; border:1px solid var(--border); border-radius:10px; font-size:13.5px; background:#fff; font-weight:600; color:var(--navy); }
     input[type="text"], input[type="number"] { width:100%; padding:10px 12px; border:1px solid var(--border); border-radius:10px; font-size:13.5px; background:#fff; color:var(--navy); font-family:inherit; }
     input[type="text"]:focus, input[type="number"]:focus { outline:none; border-color:var(--green); }
@@ -225,7 +222,7 @@
       <div class="navitem" id="nav-members" onclick="showPage('members')">Member Record</div>
       <div class="navitem" id="nav-loans" onclick="showPage('loans'); loadLoanPortfolio()">Loan Portfolio</div>
       <div class="navitem" id="nav-reports" onclick="showPage('reports'); loadReports()">Reports</div>
-      <div class="powered-by">Powered by Veridian Systems</div>
+      <div class="powered-by">Powered by Virexon Sphere</div>
     </div>
 
     <div id="main">
@@ -248,7 +245,6 @@
         <div class="grid3">
           <div class="card"><h3>Savings Breakdown</h3><canvas id="savingsChart"></canvas></div>
           <div class="card"><h3>Loan Portfolio by Term</h3><canvas id="loanTermChart"></canvas></div>
-          <div class="card"><h3>Alerts <span class="tag" id="alertCount"></span></h3><div id="alertsList"></div></div>
         </div>
 
         <div class="grid2">
@@ -664,34 +660,6 @@
       datasets: [{ data: [tb.short.outstanding, tb.medium.outstanding, tb.long.outstanding],
         backgroundColor: ['#00C994', '#0B1229', '#7fe3c8'] }]
     });
-
-    // Drop the inactive-members notice entirely
-    let alertsShown = (d.alerts || []).filter(function(a) { return !/inactive|dormant|non-active/i.test(a.text || ''); });
-    // Loans-behind alerts: most months behind first. Other alerts keep their place.
-    const monthsBehind = function(a) {
-      const words = { one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9, ten:10, eleven:11, twelve:12 };
-      const m = /(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[\s-]*months?\b/i.exec(a.text || '');
-      if (!m) return null;
-      const v = m[1].toLowerCase();
-      return words[v] || parseInt(v, 10);
-    };
-    const behind = alertsShown.filter(function(a) { return monthsBehind(a) !== null; });
-    if (behind.length > 1) {
-      const firstIdx = alertsShown.findIndex(function(a) { return monthsBehind(a) !== null; });
-      const others = alertsShown.filter(function(a) { return monthsBehind(a) === null; });
-      behind.sort(function(x, y) { return monthsBehind(y) - monthsBehind(x); });
-      others.splice.apply(others, [firstIdx, 0].concat(behind));
-      alertsShown = others;
-    }
-    document.getElementById('alertCount').innerText = alertsShown.length + ' active';
-    const alertsEl = document.getElementById('alertsList');
-    if (!alertsShown.length) {
-      alertsEl.innerHTML = '<div class="alert-row">No active alerts.</div>';
-    } else {
-      alertsEl.innerHTML = alertsShown.map(function(a) {
-        return '<div class="alert-row"><span class="badge ' + a.level + '">' + a.level.toUpperCase() + '</span><span>' + a.text + '</span></div>';
-      }).join('');
-    }
 
     drawChart('trendChart', 'line', {
       labels: d.monthlyTrend.map(function(m) { return m.month; }),
