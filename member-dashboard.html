@@ -422,6 +422,57 @@
     padding:10px; border-radius:10px; cursor:pointer; margin-top:2px;
   }
 
+  /* -- Loan calculator -- */
+  .calc-card{
+    background:var(--paper-raised);
+    border:1px solid var(--line);
+    border-radius:14px;
+    padding:16px;
+    margin-bottom:14px;
+  }
+  .calc-title{
+    font-family:'Fraunces', serif; font-size:15px; font-weight:600;
+    color:var(--primary); margin-bottom:4px;
+  }
+  .calc-sub{ font-size:11.5px; color:var(--ink-soft); line-height:1.5; margin-bottom:14px; }
+  .calc-label{
+    display:block; font-family:'IBM Plex Mono', monospace; font-size:10.5px;
+    letter-spacing:0.05em; text-transform:uppercase; color:var(--primary-soft);
+    margin:12px 0 6px;
+  }
+  .calc-input-wrap{ position:relative; }
+  .calc-input-wrap .prefix{
+    position:absolute; left:12px; top:50%; transform:translateY(-50%);
+    font-size:15px; color:var(--ink-soft); pointer-events:none;
+  }
+  .calc-input{
+    width:100%; padding:11px 12px; border:1px solid var(--line); border-radius:10px;
+    font-family:'IBM Plex Mono', monospace; font-size:16px; font-weight:500;
+    color:var(--ink); background:#fff;
+  }
+  .calc-input.money{ padding-left:28px; }
+  .calc-input:focus{ outline:none; border-color:var(--primary-soft); }
+  .calc-chips{ display:flex; gap:8px; margin-top:8px; flex-wrap:wrap; }
+  .calc-chip{
+    background:transparent; border:1px solid var(--line); color:var(--primary);
+    font-size:12px; font-weight:600; padding:6px 12px; border-radius:20px; cursor:pointer;
+  }
+  .calc-chip.active{ background:var(--primary); border-color:var(--primary); color:#fff; }
+  .calc-hint{ font-size:11px; color:var(--err); margin-top:6px; min-height:14px; }
+  .calc-result{
+    margin-top:12px; background:var(--paper); border:1px solid var(--line);
+    border-radius:12px; padding:14px;
+  }
+  .calc-result .big-label{
+    font-family:'IBM Plex Mono', monospace; font-size:10.5px; letter-spacing:0.05em;
+    text-transform:uppercase; color:var(--primary-soft);
+  }
+  .calc-result .big-value{
+    font-family:'Fraunces', serif; font-size:28px; font-weight:600; color:var(--primary);
+    margin:4px 0 10px;
+  }
+  .calc-note{ font-size:10.5px; color:var(--ink-soft); line-height:1.5; margin-top:10px; }
+
   .navbar{
     position:absolute; bottom:0; left:0; right:0;
     background:var(--paper-raised);
@@ -573,6 +624,24 @@
           <div class="limit-note">Based on your current CCCF balance. It increases the more you contribute.</div>
         </div>
 
+        <div class="calc-card">
+          <div class="calc-title">Loan Calculator</div>
+          <div class="calc-sub">See what a loan would cost you each month. Interest is 16% flat on the amount you borrow.</div>
+
+          <label class="calc-label" for="calcAmount">Loan amount</label>
+          <div class="calc-input-wrap">
+            <span class="prefix">₦</span>
+            <input class="calc-input money" id="calcAmount" type="text" inputmode="numeric" autocomplete="off" placeholder="e.g. 500,000" oninput="onCalcAmountInput(this)">
+          </div>
+
+          <label class="calc-label" for="calcMonths">Repayment period (months)</label>
+          <input class="calc-input" id="calcMonths" type="text" inputmode="numeric" autocomplete="off" placeholder="e.g. 12" oninput="updateLoanCalc()">
+          <div class="calc-chips" id="calcChips"></div>
+          <div class="calc-hint" id="calcHint"></div>
+
+          <div class="calc-result" id="calcResult"></div>
+        </div>
+
         <div id="loansList"></div>
         <div class="lockrow">🔒 To apply for a new loan or request changes, an upgrade to the full member portal is required.</div>
       </div>
@@ -708,12 +777,22 @@ function greetingForNow() {
 }
 
 // Loan status text -> pill styling + human label
-function pillForStatus(status) {
-  var s = String(status || '').toLowerCase();
-  var closedLike = s.indexOf('closed') !== -1 || s.indexOf('repaid') !== -1 || s.indexOf('complet') !== -1;
+// A loan is "closed" (past) when it is completed, repaid, closed or liquidated
+// (status text such as "COMPLETE LD" / "LIQUIDATED", or a liquidated flag).
+function statusIsClosed(status) {
+  return /closed|repaid|complet|liquidat|\bld\b/i.test(String(status || ''));
+}
+
+function isLiquidatedLoan(loan) {
+  return !!loan && (loan.liquidated === true || /liquidat|\bld\b/i.test(String(loan.status || '')));
+}
+
+function pillForStatus(status, loan) {
+  var label = status || '—';
+  if (loan && loan.liquidated === true && !/liquidat|\bld\b/i.test(String(status || ''))) label = 'LIQUIDATED';
   return {
-    label: status || '—',
-    cls: closedLike ? 'pill closed' : 'pill'
+    label: label,
+    cls: (statusIsClosed(status) || isLiquidatedLoan(loan)) ? 'pill closed' : 'pill'
   };
 }
 
@@ -794,7 +873,7 @@ function homeLoanCardHtml(loan) {
 // repayment schedule toggle. See the comment on homeLoanCardHtml()
 // above for why this is not also used on the Home screen.
 function loanCardHtml(loan) {
-  var pill = pillForStatus(loan.status);
+  var pill = pillForStatus(loan.status, loan);
   var safeId = 'sched-' + String(loan.loanId).replace(/[^a-zA-Z0-9]/g, '');
   return '' +
     '<div class="card">' +
@@ -891,8 +970,106 @@ function scheduleTableHtml(rows) {
 }
 
 function isActiveLoan(loan) {
-  var s = String(loan.status || '').toLowerCase();
-  return s.indexOf('closed') === -1 && s.indexOf('repaid') === -1 && s.indexOf('complet') === -1;
+  return !statusIsClosed(loan.status) && !isLiquidatedLoan(loan);
+}
+
+// Loans tab: active loans first, past (closed / liquidated) loans tucked
+// under a toggle so stale loans don't clutter the screen.
+function renderLoansList(loans) {
+  var list = document.getElementById('loansList');
+  if (!loans || loans.length === 0) {
+    list.innerHTML = '<div class="card"><div class="empty-note">No loans on record</div></div>';
+    return;
+  }
+  var open = loans.filter(isActiveLoan);
+  var past = loans.filter(function (l) { return !isActiveLoan(l); });
+  var html = open.length
+    ? open.map(loanCardHtml).join('')
+    : '<div class="card"><div class="empty-note">No active loans</div></div>';
+  if (past.length) {
+    html += '<button class="btn-see-more" id="pastLoansBtn" data-count="' + past.length + '" onclick="togglePastLoans()">Show past loans (' + past.length + ')</button>' +
+      '<div id="pastLoans" class="hidden" style="margin-top:12px;">' + past.map(loanCardHtml).join('') + '</div>';
+  }
+  list.innerHTML = html;
+}
+
+function togglePastLoans() {
+  var wrap = document.getElementById('pastLoans');
+  var btn = document.getElementById('pastLoansBtn');
+  var opening = wrap.classList.contains('hidden');
+  wrap.classList.toggle('hidden', !opening);
+  btn.textContent = (opening ? 'Hide' : 'Show') + ' past loans (' + btn.getAttribute('data-count') + ')';
+}
+
+// ---- Loan calculator: 16% flat interest on the principal, total split evenly
+// across the chosen number of months (matches how existing loans are repaid).
+var LOAN_FLAT_RATE = 0.16;
+var LOAN_MIN_MONTHS = 1;
+var LOAN_MAX_MONTHS = 36;
+var CALC_QUICK_MONTHS = [3, 6, 9, 12];
+
+function calcAmountValue() {
+  var digits = String(document.getElementById('calcAmount').value || '').replace(/[^0-9]/g, '');
+  return digits ? Number(digits) : 0;
+}
+
+function onCalcAmountInput(el) {
+  // Re-format with thousands separators while typing, keeping the caret
+  // next to the same digit.
+  var caret = el.selectionStart;
+  var digitsBeforeCaret = el.value.slice(0, caret).replace(/[^0-9]/g, '').length;
+  var digits = el.value.replace(/[^0-9]/g, '').slice(0, 10);
+  el.value = digits ? Number(digits).toLocaleString('en-US') : '';
+  var pos = 0, seen = 0;
+  while (pos < el.value.length && seen < digitsBeforeCaret) {
+    if (/[0-9]/.test(el.value.charAt(pos))) seen++;
+    pos++;
+  }
+  try { el.setSelectionRange(pos, pos); } catch (e) {}
+  updateLoanCalc();
+}
+
+function setCalcMonths(m) {
+  document.getElementById('calcMonths').value = m;
+  updateLoanCalc();
+}
+
+function updateLoanCalc() {
+  var amount = calcAmountValue();
+  var monthsEl = document.getElementById('calcMonths');
+  var monthsRaw = String(monthsEl.value || '').replace(/[^0-9]/g, '');
+  if (monthsRaw !== monthsEl.value) monthsEl.value = monthsRaw;
+  var months = monthsRaw ? Number(monthsRaw) : 0;
+
+  document.getElementById('calcChips').innerHTML = CALC_QUICK_MONTHS.map(function (m) {
+    return '<button type="button" class="calc-chip' + (months === m ? ' active' : '') + '" onclick="setCalcMonths(' + m + ')">' + m + ' months</button>';
+  }).join('');
+
+  var hint = document.getElementById('calcHint');
+  var result = document.getElementById('calcResult');
+  var badMonths = monthsRaw !== '' && (months < LOAN_MIN_MONTHS || months > LOAN_MAX_MONTHS);
+  hint.textContent = badMonths ? 'Enter a period between ' + LOAN_MIN_MONTHS + ' and ' + LOAN_MAX_MONTHS + ' months.' : '';
+
+  if (!amount || !months || badMonths) {
+    result.innerHTML =
+      '<div class="big-label">Monthly repayment</div>' +
+      '<div class="big-value">—</div>' +
+      '<div class="calc-note" style="margin-top:0;">Enter a loan amount and repayment period to see your monthly repayment.</div>';
+    return;
+  }
+
+  var interest = Math.round(amount * LOAN_FLAT_RATE);
+  var total = amount + interest;
+  var monthly = Math.round(total / months);
+
+  result.innerHTML =
+    '<div class="big-label">Monthly repayment</div>' +
+    '<div class="big-value">' + formatNaira(monthly) + '</div>' +
+    '<div class="stmt-row"><span class="k">Loan amount</span><span class="v">' + formatNaira(amount) + '</span></div>' +
+    '<div class="stmt-row"><span class="k">Interest (' + Math.round(LOAN_FLAT_RATE * 100) + '% flat)</span><span class="v">' + formatNaira(interest) + '</span></div>' +
+    '<div class="stmt-row subtotal"><span class="k">Total repayment</span><span class="v">' + formatNaira(total) + '</span></div>' +
+    '<div class="stmt-row"><span class="k">Repayment period</span><span class="v">' + months + (months === 1 ? ' month' : ' months') + '</span></div>' +
+    '<div class="calc-note">Estimate only. Interest is 16% of the amount borrowed, whatever the period, and the total is shared equally across the months. This is not a loan application or approval.</div>';
 }
 
 // Projects the coming month's deduction from the currently active
@@ -1158,12 +1335,7 @@ function renderDashboard(result) {
   savingsHistoryHtml(result.history);
 
   // -- Loans --
-  var loansList = document.getElementById('loansList');
-  if (loans.length === 0) {
-    loansList.innerHTML = '<div class="card"><div class="empty-note">No loans on record</div></div>';
-  } else {
-    loansList.innerHTML = loans.map(loanCardHtml).join('');
-  }
+  renderLoansList(loans);
 
   // -- Savings / Contribution --
   document.getElementById('balEquity').textContent = formatNaira(profile.equity);
@@ -1267,6 +1439,7 @@ function handleIdleTimeout() {
   logout();
 }
 
+updateLoanCalc();
 loadDashboard();
 </script>
 
