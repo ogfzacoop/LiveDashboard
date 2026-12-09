@@ -951,21 +951,39 @@
       '<div class="row"><span class="label">Thrift (Current FY)</span><span class="value">' + fmt(get(p, 'Thrift')) + '</span></div>' +
       '<div class="row"><span class="label"><strong>Grand Total</strong></span><span class="value">' + fmt(get(p, 'Grand Total')) + '</span></div></div>';
 
+    // Active loans show first; closed loans (completed / liquidated) sit under a collapsed toggle
+    const isClosed = function(l) {
+      return l.liquidated === true || /liquidat|\bLD\b|complete/i.test(String(l.status || ''));
+    };
+    const allLoans = data.loans || [];
+    const openLoans = allLoans.filter(function(l) { return !isClosed(l); });
+    const closedLoans = allLoans.filter(isClosed);
+    const loanBlock = function(l, closed) {
+      const interestAmount = l.totalRepayment - l.loanAmount;
+      const badge = closed ? (l.liquidated === true || /liquidat|\bLD\b/i.test(String(l.status || '')) ? 'high' : 'active') : 'active';
+      return '<div class="loan-block"><h4>' + l.loanId + ' <span class="badge ' + badge + '">' + l.status + '</span></h4>' +
+        '<div class="row"><span class="label">Loan Amount (Principal)</span><span class="value">' + fmt(l.loanAmount) + '</span></div>' +
+        '<div class="row"><span class="label">Interest' + (l.interestRate ? ' (' + l.interestRate + '%)' : '') + '</span><span class="value">' + fmt(interestAmount) + '</span></div>' +
+        '<div class="row"><span class="label"><strong>Total Repayment (Capital + Interest)</strong></span><span class="value"><strong>' + fmt(l.totalRepayment) + '</strong></span></div>' +
+        '<div class="row"><span class="label">Outstanding</span><span class="value">' + fmt(l.totalRepayment - l.totalPaid) + '</span></div>' +
+        '<div class="row"><span class="label">Monthly Deduction</span><span class="value">' + fmt(l.monthlyDeduction) + '</span></div>' +
+        '<div class="progress-bg"><div class="progress-fill" style="width:' + l.percentPaid + '%"></div></div>' +
+        '<div style="font-size:11px;color:var(--muted);margin-top:6px;">' + l.percentPaid + '% repaid · ' + l.installmentsPaid + ' installment(s) posted</div></div>';
+    };
     html += '<div class="card"><h3>Loans</h3>';
-    if (!data.loans.length) {
-      html += '<p style="font-size:13px;color:var(--muted);">No active loan records for this member.</p>';
+    if (!allLoans.length) {
+      html += '<p style="font-size:13px;color:var(--muted);">No loan records for this member.</p>';
+    } else if (!openLoans.length) {
+      html += '<p style="font-size:13px;color:var(--muted);">No active loans for this member.</p>';
     } else {
-      data.loans.forEach(function(l) {
-        const interestAmount = l.totalRepayment - l.loanAmount;
-        html += '<div class="loan-block"><h4>' + l.loanId + ' <span class="badge active">' + l.status + '</span></h4>' +
-          '<div class="row"><span class="label">Loan Amount (Principal)</span><span class="value">' + fmt(l.loanAmount) + '</span></div>' +
-          '<div class="row"><span class="label">Interest' + (l.interestRate ? ' (' + l.interestRate + '%)' : '') + '</span><span class="value">' + fmt(interestAmount) + '</span></div>' +
-          '<div class="row"><span class="label"><strong>Total Repayment (Capital + Interest)</strong></span><span class="value"><strong>' + fmt(l.totalRepayment) + '</strong></span></div>' +
-          '<div class="row"><span class="label">Outstanding</span><span class="value">' + fmt(l.totalRepayment - l.totalPaid) + '</span></div>' +
-          '<div class="row"><span class="label">Monthly Deduction</span><span class="value">' + fmt(l.monthlyDeduction) + '</span></div>' +
-          '<div class="progress-bg"><div class="progress-fill" style="width:' + l.percentPaid + '%"></div></div>' +
-          '<div style="font-size:11px;color:var(--muted);margin-top:6px;">' + l.percentPaid + '% repaid · ' + l.installmentsPaid + ' installment(s) posted</div></div>';
-      });
+      openLoans.forEach(function(l) { html += loanBlock(l, false); });
+    }
+    if (closedLoans.length) {
+      html += '<div style="margin-top:12px;"><a href="#" style="font-size:12.5px;font-weight:600;color:var(--muted);text-decoration:none;" ' +
+        'onclick="var c=document.getElementById(\'closedLoans\');var o=c.style.display===\'none\';c.style.display=o?\'block\':\'none\';' +
+        'this.textContent=(o?\'Hide\':\'Show\')+\' closed loans (' + closedLoans.length + ')\';return false;">Show closed loans (' + closedLoans.length + ')</a>' +
+        '<div id="closedLoans" style="display:none;margin-top:8px;opacity:.85;">' +
+        closedLoans.map(function(l) { return loanBlock(l, true); }).join('') + '</div></div>';
     }
     html += '</div></div>';
 
