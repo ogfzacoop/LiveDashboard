@@ -730,7 +730,7 @@
     document.getElementById('lpBody').innerHTML = '<div class="card">Loading…</div>';
     callApi('getExecLoanPortfolio', { token: currentToken }).then(function(r) {
       if (!r || r.error) { document.getElementById('lpBody').innerHTML = '<div class="card"><p style="color:var(--red);font-size:13px;">' + lpEsc((r && r.error) || 'No data returned. Add getExecLoanPortfolio to the backend and redeploy.') + '</p></div>'; return; }
-      lp.d = r; const n = new Date(); lp.fy = fyOf(n.getFullYear() + '-' + ('0' + (n.getMonth() + 1)).slice(-2)); lp.month = 'all'; lpRender();
+      lp.d = r; lp.loadedAt = Date.now(); const n = new Date(); lp.fy = fyOf(n.getFullYear() + '-' + ('0' + (n.getMonth() + 1)).slice(-2)); lp.month = 'all'; lpRender();
     }).catch(function(e) { document.getElementById('lpBody').innerHTML = '<div class="card">Could not load: ' + lpEsc(e.message) + '</div>'; });
   }
   function lpSet(k, v) { lp[k] = v; if (k === 'fy') lp.month = 'all'; lpRender(); }
@@ -901,6 +901,20 @@
     loadMember();
   }
 
+  // The member profile feed does not say which loans are liquidated, but the loan portfolio feed does.
+  // Look up each of the member's loans there (cached for 5 minutes) so liquidated ones count as closed.
+  function flagLiquidatedLoans(data) {
+    const apply = function(d) {
+      const ids = {};
+      ((d && d.loans) || []).forEach(function(x) { if (x.liquidated) ids[String(x.loanId).trim()] = true; });
+      (data.loans || []).forEach(function(l) { if (ids[String(l.loanId).trim()]) l.liquidated = true; });
+    };
+    if (lp.d && lp.loadedAt && Date.now() - lp.loadedAt < 300000) { apply(lp.d); return Promise.resolve(); }
+    return callApi('getExecLoanPortfolio', { token: currentToken }).then(function(r) {
+      if (r && !r.error && r.loans) { lp.d = r; lp.loadedAt = Date.now(); apply(r); }
+    }).catch(function() { /* if unavailable, show loans as the profile feed reports them */ });
+  }
+
   function loadMember() {
     if (memberLoadInFlight) return;
     memberLoadInFlight = true;
@@ -920,7 +934,7 @@
             '<div class="card"><p style="color:var(--red);font-size:13px;">' + data.error + '</p></div>';
           return;
         }
-        renderMember(data);
+        return flagLiquidatedLoans(data).then(function() { renderMember(data); });
       })
       .catch(function(err) {
         memberLoadInFlight = false;
@@ -961,7 +975,7 @@
     const loanBlock = function(l, closed) {
       const interestAmount = l.totalRepayment - l.loanAmount;
       const badge = closed ? (l.liquidated === true || /liquidat|\bLD\b/i.test(String(l.status || '')) ? 'high' : 'active') : 'active';
-      return '<div class="loan-block"><h4>' + l.loanId + ' <span class="badge ' + badge + '">' + l.status + '</span></h4>' +
+      return '<div class="loan-block"><h4>' + l.loanId + ' <span class="badge ' + badge + '">' + (l.liquidated === true && !/liquidat|\bLD\b/i.test(String(l.status || '')) ? 'LIQUIDATED' : l.status) + '</span></h4>' +
         '<div class="row"><span class="label">Loan Amount (Principal)</span><span class="value">' + fmt(l.loanAmount) + '</span></div>' +
         '<div class="row"><span class="label">Interest' + (l.interestRate ? ' (' + l.interestRate + '%)' : '') + '</span><span class="value">' + fmt(interestAmount) + '</span></div>' +
         '<div class="row"><span class="label"><strong>Total Repayment (Capital + Interest)</strong></span><span class="value"><strong>' + fmt(l.totalRepayment) + '</strong></span></div>' +
