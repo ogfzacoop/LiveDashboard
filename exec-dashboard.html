@@ -135,6 +135,35 @@
       color: #333; font-size: 12px; padding: 6px 14px;
       border-radius: 20px; cursor: pointer;
     }
+
+    /* ---- Loan calculator pop-up (Member Record) ---- */
+    .lc-open-btn { display:inline-flex; align-items:center; gap:8px; margin:0 0 14px; padding:10px 16px; border:1px solid var(--border); border-radius:10px; background:var(--card); color:var(--navy); font-size:13px; font-weight:700; cursor:pointer; box-shadow:0 1px 3px rgba(15,27,61,.05); }
+    .lc-open-btn:hover { border-color:var(--green); }
+    .lc-overlay { display:none; position:fixed; inset:0; z-index:1000; background:rgba(11,18,41,.55); align-items:center; justify-content:center; padding:16px; }
+    .lc-overlay.open { display:flex; }
+    .lc-box { background:var(--card); width:100%; max-width:420px; max-height:92vh; overflow-y:auto; border-radius:16px; padding:20px 22px 22px; box-shadow:0 24px 60px rgba(11,18,41,.35); }
+    .lc-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; }
+    .lc-head h3 { margin:0; font-size:16px; color:var(--navy); font-weight:800; }
+    .lc-close { border:none; background:var(--bg); width:28px; height:28px; border-radius:50%; font-size:14px; font-weight:700; color:var(--muted); cursor:pointer; }
+    .lc-sub { font-size:12px; color:var(--muted); margin-bottom:6px; }
+    .lc-label { display:block; font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); margin:14px 0 6px; }
+    .lc-wrap { position:relative; }
+    .lc-wrap .lc-prefix { position:absolute; left:12px; top:50%; transform:translateY(-50%); color:var(--muted); font-size:14px; pointer-events:none; }
+    #lcAmount, #lcMonths { width:100%; padding:11px 12px; border:1px solid var(--border); border-radius:10px; font-size:16px; font-weight:600; color:var(--navy); background:#fff; font-family:inherit; }
+    #lcAmount { padding-left:28px; }
+    #lcAmount:focus, #lcMonths:focus { outline:none; border-color:var(--green); }
+    .lc-chips { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+    .lc-chip { border:1px solid var(--border); background:transparent; color:var(--navy); font-size:12px; font-weight:700; padding:6px 12px; border-radius:20px; cursor:pointer; }
+    .lc-chip.active { background:var(--navy); border-color:var(--navy); color:#fff; }
+    .lc-hint { font-size:11.5px; color:var(--red); margin-top:6px; min-height:15px; }
+    .lc-result { margin-top:10px; background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:14px 16px; }
+    .lc-result .lc-big-label { font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); }
+    .lc-result .lc-big { font-size:28px; font-weight:800; color:var(--navy); margin:4px 0 10px; }
+    .lc-row { display:flex; justify-content:space-between; padding:7px 0; font-size:13px; border-bottom:1px dashed var(--border); }
+    .lc-row:last-of-type { border-bottom:none; }
+    .lc-row span:first-child { color:var(--muted); }
+    .lc-row.total span { color:var(--navy); font-weight:800; }
+    .lc-note { font-size:11px; color:var(--muted); line-height:1.5; margin-top:10px; }
   </style>
 </head>
 <body>
@@ -275,6 +304,8 @@
           </div>
         </div>
 
+        <button type="button" class="lc-open-btn" onclick="openLoanCalc()">🧮 Loan Calculator</button>
+
         <div class="card" style="margin-bottom:16px;">
           <label for="memberSearchInput" style="display:block;font-size:12px;color:var(--muted);margin:0 0 6px;">Search Member by Name</label>
           <input type="text" id="memberSearchInput" placeholder="Type 3+ letters of a name…" autocomplete="off"
@@ -289,7 +320,23 @@
     </div>
   </div>
 
-<script>
+  <!-- Loan calculator pop-up: standalone, reads nothing and saves nothing -->
+  <div class="lc-overlay" id="lcOverlay" onclick="if(event.target===this) closeLoanCalc();">
+    <div class="lc-box" role="dialog" aria-modal="true" aria-label="Loan Calculator">
+      <div class="lc-head"><h3>Loan Calculator</h3><button type="button" class="lc-close" onclick="closeLoanCalc()" aria-label="Close">✕</button></div>
+      <div class="lc-sub">Interest is 16% flat on the amount borrowed.</div>
+      <label class="lc-label" for="lcAmount">Loan amount</label>
+      <div class="lc-wrap"><span class="lc-prefix">₦</span>
+        <input id="lcAmount" type="text" inputmode="numeric" autocomplete="off" placeholder="e.g. 500,000" oninput="lcOnAmount(this)"></div>
+      <label class="lc-label" for="lcMonths">Repayment period (months)</label>
+      <input id="lcMonths" type="text" inputmode="numeric" autocomplete="off" placeholder="e.g. 12" oninput="lcUpdate()">
+      <div class="lc-chips" id="lcChips"></div>
+      <div class="lc-hint" id="lcHint"></div>
+      <div class="lc-result" id="lcResult"></div>
+    </div>
+  </div>
+
+  <script>
   let charts = {};
 
   // ---- Session idle timeout (30 min) ----
@@ -357,6 +404,53 @@
   function fmt(n) {
     if (n === null || n === undefined || n === '') return '—';
     return '₦' + Math.round(Number(n)).toLocaleString();
+  }
+
+  // ---- Loan calculator pop-up. Pure arithmetic on what is typed: no API calls, no saved data. ----
+  var LC_RATE = 0.16, LC_MIN_MONTHS = 1, LC_MAX_MONTHS = 36, LC_QUICK = [3, 6, 9, 12];
+  function openLoanCalc() {
+    document.getElementById('lcOverlay').classList.add('open');
+    lcUpdate();
+    setTimeout(function() { var a = document.getElementById('lcAmount'); if (a) a.focus(); }, 50);
+  }
+  function closeLoanCalc() { document.getElementById('lcOverlay').classList.remove('open'); }
+  document.addEventListener('keydown', function(e) { if (e.key === 'Escape') closeLoanCalc(); });
+  function lcOnAmount(el) {
+    const caret = el.selectionStart;
+    const before = el.value.slice(0, caret).replace(/[^0-9]/g, '').length;
+    const digits = el.value.replace(/[^0-9]/g, '').slice(0, 10);
+    el.value = digits ? Number(digits).toLocaleString('en-US') : '';
+    let pos = 0, seen = 0;
+    while (pos < el.value.length && seen < before) { if (/[0-9]/.test(el.value.charAt(pos))) seen++; pos++; }
+    try { el.setSelectionRange(pos, pos); } catch (e) {}
+    lcUpdate();
+  }
+  function lcSetMonths(m) { document.getElementById('lcMonths').value = m; lcUpdate(); }
+  function lcUpdate() {
+    const aDigits = document.getElementById('lcAmount').value.replace(/[^0-9]/g, '');
+    const amount = aDigits ? Number(aDigits) : 0;
+    const mEl = document.getElementById('lcMonths');
+    const mRaw = mEl.value.replace(/[^0-9]/g, '');
+    if (mRaw !== mEl.value) mEl.value = mRaw;
+    const months = mRaw ? Number(mRaw) : 0;
+    document.getElementById('lcChips').innerHTML = LC_QUICK.map(function(m) {
+      return '<button type="button" class="lc-chip' + (months === m ? ' active' : '') + '" onclick="lcSetMonths(' + m + ')">' + m + ' months</button>';
+    }).join('');
+    const bad = mRaw !== '' && (months < LC_MIN_MONTHS || months > LC_MAX_MONTHS);
+    document.getElementById('lcHint').textContent = bad ? 'Enter a period between ' + LC_MIN_MONTHS + ' and ' + LC_MAX_MONTHS + ' months.' : '';
+    const out = document.getElementById('lcResult');
+    if (!amount || !months || bad) {
+      out.innerHTML = '<div class="lc-big-label">Monthly repayment</div><div class="lc-big">—</div>' +
+        '<div class="lc-note" style="margin-top:0;">Enter a loan amount and repayment period to see the monthly repayment.</div>';
+      return;
+    }
+    const interest = Math.round(amount * LC_RATE), total = amount + interest, monthly = Math.round(total / months);
+    out.innerHTML = '<div class="lc-big-label">Monthly repayment</div><div class="lc-big">' + fmt(monthly) + '</div>' +
+      '<div class="lc-row"><span>Loan amount</span><span>' + fmt(amount) + '</span></div>' +
+      '<div class="lc-row"><span>Interest (16% flat)</span><span>' + fmt(interest) + '</span></div>' +
+      '<div class="lc-row total"><span>Total repayment</span><span>' + fmt(total) + '</span></div>' +
+      '<div class="lc-row"><span>Repayment period</span><span>' + months + (months === 1 ? ' month' : ' months') + '</span></div>' +
+      '<div class="lc-note">Estimate only. Interest is 16% of the amount borrowed, whatever the period, and the total is shared equally across the months.</div>';
   }
 
   function initials(name) {
